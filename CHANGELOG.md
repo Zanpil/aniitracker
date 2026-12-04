@@ -1,5 +1,11 @@
 # Nouveautés
 
+## 1.4.5 — 4 décembre 2026
+
+**Correction**
+- Captures en rafale de nouveau comptées. Depuis une mise à jour du jeu fin novembre, la pile de cartes de capture à gauche de l'écran est un peu plus basse. Le compteur ne voyait plus que ses deux premières places : en lançant des Aniipods à la chaîne, il ne comptait que les deux premières captures. Testé sur deux vidéos de rafales : 173 et 98 captures, toutes comptées, aucune en trop.
+- **Vos compteurs de la semaine et de pity ont pu prendre du retard depuis fin novembre.** Corrigez-les à la main si besoin.
+
 ## 1.4.4 — 2 novembre 2026
 
 **Correction**

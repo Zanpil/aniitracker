@@ -18,8 +18,9 @@ import numpy as np
 
 HERE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))  # inside the exe: unpacked files
 TEMPLATE = os.path.join(HERE, "images", "niv.png")  # "Niv." as drawn on a card, at 1440p
-# card column at 1440p: x 150..490, y 640..1120 (stack of up to 3 cards, centres 748 / 884 / 1020)
-AREA = (150, 640, 340, 480)
+# card column at 1440p: x 150..490, y 732..1212 (stack of up to 3 cards, centres 840 / 976 / 1112)
+# the game moved the stack 92 px down in late November (was y 640..1120)
+AREA = (150, 732, 340, 480)
 # Culbuton notification at 1440p: x 40..640, y 600..1300 (header and up to 4 rows of portraits)
 MASS_AREA = (40, 600, 600, 700)
 MASS_TEMPLATE = os.path.join(HERE, "images", "culbuton.png")  # "Capturer avec un Culbuton", 1440p
@@ -31,7 +32,7 @@ FPS = 30
 class Counter:
     """Feed it frames of AREA (BGR, 1440p scale); `step` returns the times of new cards."""
 
-    SLOTS = (108, 245, 381)  # card centres in AREA (1440p y 748 / 885 / 1021)
+    SLOTS = (108, 245, 381)  # card centres in AREA (1440p y 840 / 977 / 1113)
 
     def __init__(self, template):
         self.tpl = template
