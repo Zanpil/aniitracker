@@ -1,9 +1,10 @@
 # Nouveautés
 
-## 1.4.5 — 4 décembre 2026
+## 1.4.5 — 7 décembre 2026
 
-**Correction**
+**Corrections**
 - Captures en rafale de nouveau comptées. Depuis une mise à jour du jeu fin novembre, la pile de cartes de capture à gauche de l'écran est un peu plus basse. Le compteur ne voyait plus que ses deux premières places : en lançant des Aniipods à la chaîne, il ne comptait que les deux premières captures. Testé sur deux vidéos de rafales : 173 et 98 captures, toutes comptées, aucune en trop.
+- Captures au Culbuton de nouveau comptées. Depuis la même mise à jour, la notification « Capturer avec un Culbuton » affiche parfois une ligne d'objets sous son titre, qui pousse les portraits vers le bas : le compteur n'en trouvait plus aucun. Les Aniimo de couleur sombre sont aussi mieux reconnus. Testé sur deux Culbuton x10 à la suite : 10 + 10.
 - **Vos compteurs de la semaine et de pity ont pu prendre du retard depuis fin novembre.** Corrigez-les à la main si besoin.
 
 ## 1.4.4 — 2 novembre 2026

@@ -132,7 +132,8 @@ class MassCounter:
     """Feed it frames of MASS_AREA (BGR, 1440p scale); `step` returns [(time, Aniimo caught)]."""
 
     COLS = (-41, 55, 150, 246, 342)  # portrait centres, from the header text's top-left corner
-    ROW0, ROW_STEP = 145, 102
+    # first row: right under the header, or one line lower since the game lists items there (« x1 x10 »)
+    ROW0S, ROW_STEP = (145, 163), 102
 
     def __init__(self, template):
         self.tpl = template
@@ -142,26 +143,35 @@ class MassCounter:
 
     @staticmethod
     def portrait(hsv, x, y):
-        """A portrait at (x, y): something light above a dark level badge with white digits."""
+        """A portrait at (x, y): a dark level badge with white digits in its middle, under a face.
+
+        Dark Aniimo are barely lighter than the panel: little light is asked of the face. The game's
+        key hints under the grid (« N Fermer », « W A S D ») have their white off-centre or too much of it.
+        """
         face = hsv[max(y - 30, 0):y + 5, max(x - 28, 0):x + 28]
         badge = hsv[max(y + 8, 0):y + 28, max(x - 20, 0):x + 20]
         if face.size == 0 or badge.size == 0:
             return False
         light = ((face[..., 2] > 120) & (face[..., 1] < 70)).mean()
-        white = ((badge[..., 2] > 200) & (badge[..., 1] < 50)).mean()
+        digits = (badge[..., 2] > 200) & (badge[..., 1] < 50)
+        white = digits.mean()
         dark = (badge[..., 2] < 90).mean()
-        return light >= 0.15 and 0.08 <= white <= 0.4 and dark >= 0.35
+        return light >= 0.05 and 0.08 <= white <= 0.3 and digits[:, 8:32].mean() >= white and dark >= 0.2
 
     def count(self, img, hx, hy):
         hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-        total = 0
-        for row in range(4):
-            y = hy + self.ROW0 + row * self.ROW_STEP
-            n = sum(self.portrait(hsv, hx + dx, y) for dx in self.COLS)
-            total += int(n)
-            if n < len(self.COLS):  # a row that is not full is the last one
-                break
-        return total
+        best = 0
+        for row0 in self.ROW0S:
+            total = 0
+            for row in range(4):
+                n = 0  # the grid fills from the left: a row ends at its first empty cell
+                while n < len(self.COLS) and self.portrait(hsv, hx + self.COLS[n], hy + row0 + row * self.ROW_STEP):
+                    n += 1
+                total += n
+                if n < len(self.COLS):  # a row that is not full is the last one
+                    break
+            best = max(best, total)
+        return best
 
     def step(self, img, t):
         score = cv2.matchTemplate(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), self.tpl, cv2.TM_CCOEFF_NORMED)
