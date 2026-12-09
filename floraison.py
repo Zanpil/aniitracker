@@ -133,8 +133,9 @@ if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserPr
 while ($null -ne ($path = [Console]::In.ReadLine())) {
   $text = ''
   try {
-    $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
-    $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    # read whole and closed at once: a file opened by StorageFile stays held a while, and the next
+    # picture could not be written into it
+    $stream = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream([System.IO.MemoryStream]::new([System.IO.File]::ReadAllBytes($path)))
     $bitmap = Await ((Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])).GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
     $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
     $stream.Dispose()
@@ -163,10 +164,12 @@ class Ocr:
 
     def read(self, img):
         """Text lines found in a BGR image, joined by ' | '."""
+        # upscaling small text helps the recogniser
+        big = cv2.resize(img, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
         self.n += 1
         path = os.path.join(self.dir, f"{self.n % 4}.png")
-        # upscaling small text helps the recogniser
-        cv2.imwrite(path, cv2.resize(img, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))
+        if not cv2.imwrite(path, big):  # the file held (an antivirus?): its older picture would be read
+            return ""
         self.proc.stdin.write(path + "\n")
         self.proc.stdin.flush()
         return self.proc.stdout.readline().strip()

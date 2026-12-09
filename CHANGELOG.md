@@ -1,5 +1,10 @@
 # Nouveautés
 
+## 1.4.6 — à paraître
+
+**Correction**
+- Floraison : la lecture du texte de l'écran pouvait, rarement, rendre le texte d'une lecture précédente, par exemple le nom de la zone vue juste avant. Elle lit maintenant toujours l'image du moment.
+
 ## 1.4.5 — 7 décembre 2026
 
 **Corrections**
