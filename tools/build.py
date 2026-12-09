@@ -2,6 +2,8 @@
 
   python tools/build.py          distribution/Aniitracker.exe, one file, with PyInstaller;
                                  its properties carry the name and the version (VERSION in overlay.py)
+  python tools/build.py gizmos   distribution/Aniitracker Gizmos.exe, the gizmos' tool (gizmos_app.py),
+                                 apart until it joins Aniitracker
   python tools/build.py zip      Aniitracker.zip: the exe and LISEZMOI.txt, for a release; and the
                                  same under the name of 1.3.0 (Compteur-pity-Aniimo.zip), for its updates
   python tools/build.py notes notes.md   this version's part of CHANGELOG.md, for the release page
@@ -24,6 +26,9 @@ ZIPS = [(os.path.join(ROOT, updater.ASSET), updater.EXE), (os.path.join(ROOT, up
 # what goes inside the exe: the sounds' fingerprints (not the sounds), the image models, the icon
 BUNDLED = ["sons/empreintes.npz", "images/niv.png", "images/culbuton.png", "images/floraison_titre.png",
            "images/icone.ico"]
+# the gizmos' tool: name, script, what goes inside
+GIZMOS = ("Aniitracker Gizmos", "gizmos_app.py", ["images/gizmo_titre.png", "images/gizmo_confirmer.png",
+                                                  "images/gizmo_x1.png", "images/gizmo_possede.png", "images/icone.ico"])
 PAGE = "https://zanpil.github.io/aniitracker/"
 
 VERSION_FILE = """# -*- coding: utf-8 -*-
@@ -46,25 +51,25 @@ VSVersionInfo(
 """
 
 
-def version():
-    with open(os.path.join(ROOT, "overlay.py"), encoding="utf-8") as f:
+def version(script="overlay.py"):
+    with open(os.path.join(ROOT, script), encoding="utf-8") as f:
         return re.search(r'^VERSION = "(\d+\.\d+\.\d+)"', f.read(), re.M).group(1)
 
 
-def exe():
+def exe(name=NAME, script="overlay.py", bundled=BUNDLED):
     work = os.path.join(tempfile.gettempdir(), "aniitracker-build")
     os.makedirs(work, exist_ok=True)
-    v = version()
+    v = version(script)
     info = os.path.join(work, "version.txt")
     with open(info, "w", encoding="utf-8") as f:
-        f.write(VERSION_FILE.format(numbers=tuple(int(x) for x in v.split(".")) + (0,), version=v, name=NAME))
+        f.write(VERSION_FILE.format(numbers=tuple(int(x) for x in v.split(".")) + (0,), version=v, name=name))
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
-           "--name", NAME, "--icon", os.path.join(ROOT, "images", "icone.ico"), "--version-file", info,
+           "--name", name, "--icon", os.path.join(ROOT, "images", "icone.ico"), "--version-file", info,
            "--distpath", DIST, "--workpath", work, "--specpath", work]
-    for path in BUNDLED:
+    for path in bundled:
         cmd += ["--add-data", os.path.join(ROOT, path) + os.pathsep + os.path.dirname(path)]
-    subprocess.run(cmd + [os.path.join(ROOT, "overlay.py")], check=True, cwd=ROOT)
-    print(f"Fait : distribution\\{NAME}.exe, version {v}")
+    subprocess.run(cmd + [os.path.join(ROOT, script)], check=True, cwd=ROOT)
+    print(f"Fait : distribution\\{name}.exe, version {v}")
 
 
 def make_zip():
@@ -103,6 +108,8 @@ if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "exe"
     if what == "exe":
         exe()
+    elif what == "gizmos":
+        exe(*GIZMOS)
     elif what == "zip":
         make_zip()
     elif what == "notes" and len(sys.argv) > 2:

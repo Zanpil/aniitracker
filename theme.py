@@ -347,6 +347,30 @@ def floraison_panel(zone, stage, energy, full, missing, lucky, super_, approx, p
     return pt.done(scale, alpha)
 
 
+GIZMO_W = 300
+RARITY = [WHITE, (196, 170, 255), GOLD]  # the game's blue, purple and gold cards
+
+
+def gizmo_panel(summary, total, scale=1.0, alpha=False):
+    """Holo-gizmos of the run, by type: summary = [(type, how many, [(gizmo, times, rarity)])]."""
+    h = 44 + sum(20 + 17 * len(g) for _, _, g in summary) + 8
+    pt = Painter(GIZMO_W, h, scale)
+    panel_base(pt, VIOLET)
+    pt.text(16, 31, "Gizmos", 21, VIOLET, "bold")
+    pt.text(GIZMO_W - 16, 31, str(total), 21, WHITE, "bold", "rs")
+    y = 44
+    for kind, n, gizmos in summary:
+        y += 16
+        pt.text(16, y, kind.upper(), 8, DIM, "semibold", spacing=1.0)
+        pt.text(GIZMO_W - 16, y, str(n), 9.5, DIM, "semibold", "rs")
+        for name, times, rarity in gizmos:
+            y += 17
+            right = GIZMO_W - 16 - (pt.text(GIZMO_W - 16, y, f"×{times}", 12, GOLD, "bold", "rs") + 6 if times > 1 else 0)
+            pt.text(22, y, name, pt.fit(name, 12, "semibold", right - 22), RARITY[rarity], "semibold")
+        y += 4
+    return pt.done(scale, alpha)
+
+
 @functools.lru_cache(None)
 def bubble(path, scale, size=46, badge=False):
     """The floating bubble: the round logo with a thin ring, on KEY (RGB, for a tk image).
