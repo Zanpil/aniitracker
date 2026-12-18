@@ -61,15 +61,29 @@ def canvas(h):
     return img, d
 
 
-def header(d, title, sub, close):
+def header(d, title, sub, close, minimize):
     d.text((W / 2, 20), title.upper(), font=font(11, True), fill=rgba(GOLD), anchor="mm")
     d.text((W / 2, 46), sub, font=font(19, True), fill=rgba(WHITE), anchor="mm")
-    # close box (top-right)
-    bx = [W - 32, 10, W - 12, 30]
-    d.rounded_rectangle(bx, radius=6, fill=rgba(CELL))
-    d.text(((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2), "\u2715", font=font(13, True),
-           fill=rgba(DIM), anchor="mm")
-    return (bx[0], bx[1], bx[2], bx[3], close)
+    spots = []  # top-right: close (x), then minimize (-) to its left
+    for i, (glyph, cb) in enumerate((("\u2715", close), ("\u2013", minimize))):
+        x1 = W - 12 - i * 26
+        bx = [x1 - 20, 10, x1, 30]
+        d.rounded_rectangle(bx, radius=6, fill=rgba(CELL))
+        d.text(((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2), glyph, font=font(13, True),
+               fill=rgba(DIM), anchor="mm")
+        spots.append((bx[0], bx[1], bx[2], bx[3], cb))
+    return spots
+
+
+def build_bubble(on_restore):
+    """Collapsed state: a small Aniimo mark; click (not drag) restores the last view."""
+    s = 60
+    img = Image.new("RGBA", (s, s), rgba(NIGHT))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([1, 1, s - 2, s - 2], radius=16, outline=rgba(GOLD), width=1)
+    d.polygon(theme.star(s / 2, s / 2 - 3, 13), fill=rgba(GOLD))
+    d.text((s / 2, s - 13), "voir", font=font(10, True), fill=rgba(DIM), anchor="mm")
+    return img, [(0, 0, s, s, on_restore)]
 
 
 def back_spot(d, cb):
@@ -97,11 +111,11 @@ def medallion(d, cx, cy, r, count):
 
 
 # --- views: each returns (image, hotspots) -----------------------------------
-def build_picker(on_dir, on_close=None):
+def build_picker(on_dir, on_close=None, on_min=None):
     h = 404
     img, d = canvas(h)
-    spots = [header(d, "Chasse aux oeufs \u00b7 Sanctuaire perdu",
-                    "Ou est la porte bleue ?", on_close or (lambda: None))]
+    spots = header(d, "Chasse aux oeufs \u00b7 Sanctuaire perdu",
+                   "Ou est la porte bleue ?", on_close or (lambda: None), on_min or (lambda: None))
     d.text((W / 2, 74), "par rapport \u00e0 la porte orange (apparition)",
            font=font(12), fill=rgba(DIM), anchor="mm")
     cell, gap = 86, 8
@@ -128,14 +142,14 @@ def build_picker(on_dir, on_close=None):
     return img, spots
 
 
-def build_candidates(octant, on_plan, on_back, on_close=None):
+def build_candidates(octant, on_plan, on_back, on_close=None, on_min=None):
     plans = data.candidates(octant)
     h = 92 + len(plans) * 64 + 16
     img, d = canvas(h)
-    spots = [header(d, "Sanctuaire perdu",
-                    f"Porte bleue au {data.DIRECTION_FR[octant]}".replace("au est", "\u00e0 l'est")
-                    .replace("au ouest", "\u00e0 l'ouest"),
-                    on_close or (lambda: None)),
+    spots = [*header(d, "Sanctuaire perdu",
+                     f"Porte bleue au {data.DIRECTION_FR[octant]}".replace("au est", "\u00e0 l'est")
+                     .replace("au ouest", "\u00e0 l'ouest"),
+                     on_close or (lambda: None), on_min or (lambda: None)),
              back_spot(d, on_back)]
     d.text((W / 2, 74), f"{len(plans)} plan{'s' if len(plans) > 1 else ''} possible"
            f"{'s' if len(plans) > 1 else ''}", font=font(12), fill=rgba(DIM), anchor="mm")
@@ -150,12 +164,13 @@ def build_candidates(octant, on_plan, on_back, on_close=None):
     return img, spots
 
 
-def build_map(plan, on_back, on_close=None):
+def build_map(plan, on_back, on_close=None, on_min=None):
     octant = data.direction_of(plan)
     keys = data.KEY_ROOMS.get(plan, "?")
     h = 320
     img, d = canvas(h)
-    spots = [header(d, "Sanctuaire perdu", f"Plan {plan}", on_close or (lambda: None)),
+    spots = [*header(d, "Sanctuaire perdu", f"Plan {plan}", on_close or (lambda: None),
+                     on_min or (lambda: None)),
              back_spot(d, on_back)]
     d.text((W / 2, 74), f"porte bleue au {data.DIRECTION_FR[octant]} \u00b7 {keys} salles \u00e0 cl\u00e9 dor\u00e9e"
            .replace("au est", "\u00e0 l'est").replace("au ouest", "\u00e0 l'ouest"),
@@ -194,19 +209,27 @@ class App:
         self.root = tk.Tk()
         self.root.withdraw()
         self.root.bind("<Escape>", lambda e: self.root.destroy())
+        self._restore = self.show_picker  # the view to re-show after the bubble
         self.panel = panelx.Panel(self.root, alpha=0.95)
         self.show_picker()
         self.panel.move(x, y)
 
     def show_picker(self):
-        self.panel.show(*build_picker(self.show_candidates, self.quit))
+        self._restore = self.show_picker
+        self.panel.show(*build_picker(self.show_candidates, self.quit, self.minimize))
 
     def show_candidates(self, octant):
-        self.panel.show(*build_candidates(octant, self.show_map, self.show_picker, self.quit))
+        self._restore = lambda: self.show_candidates(octant)
+        self.panel.show(*build_candidates(
+            octant, self.show_map, self.show_picker, self.quit, self.minimize))
 
     def show_map(self, plan):
+        self._restore = lambda: self.show_map(plan)
         self.panel.show(*build_map(
-            plan, lambda: self.show_candidates(data.direction_of(plan)), self.quit))
+            plan, lambda: self.show_candidates(data.direction_of(plan)), self.quit, self.minimize))
+
+    def minimize(self):
+        self.panel.show(*build_bubble(self._restore))
 
     def quit(self):
         self.root.destroy()
@@ -220,9 +243,10 @@ if __name__ == "__main__":
         out = sys.argv[sys.argv.index("--render") + 1]
         os.makedirs(out, exist_ok=True)
         noop = lambda *a: None
-        build_picker(noop, noop)[0].save(os.path.join(out, "picker.png"))
-        build_candidates("E", noop, noop, noop)[0].save(os.path.join(out, "candidates_E.png"))
-        build_map(32, noop, noop)[0].save(os.path.join(out, "map_32.png"))
+        build_picker(noop, noop, noop)[0].save(os.path.join(out, "picker.png"))
+        build_candidates("E", noop, noop, noop, noop)[0].save(os.path.join(out, "candidates_E.png"))
+        build_map(32, noop, noop, noop)[0].save(os.path.join(out, "map_32.png"))
+        build_bubble(noop)[0].save(os.path.join(out, "bubble.png"))
         print("rendered to", out)
     else:
         App().run()
