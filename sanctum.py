@@ -17,6 +17,7 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
+import hotkeys
 import sanctum_data as data
 import theme
 
@@ -29,6 +30,9 @@ ORANGE_DOOR = (255, 143, 48)
 BLUE_DOOR = (74, 150, 255)
 
 W = 360  # panel width
+
+HOTKEY = "<ctrl>+<alt>+h"   # global hide/show; fires while the game is focused
+HOTKEY_LABEL = "Ctrl+Alt+H"
 
 # octant -> screen-ish unit vector (east, north) for arrows and the schematic ring
 VEC = {"N": (0, 1), "NE": (1, 1), "E": (1, 0), "SE": (1, -1),
@@ -137,7 +141,7 @@ def build_picker(on_dir, on_close=None, on_min=None):
         d.text((cx, cy + 22), f"{n} plan{'s' if n > 1 else ''}", font=font(13, True),
                fill=rgba(WHITE), anchor="mm")
         spots.append((x0, y0, x0 + cell, y0 + cell, (lambda k=key: on_dir(k))))
-    d.text((W / 2, h - 20), "Clique la direction (d\u00e9tection auto \u00e0 venir).",
+    d.text((W / 2, h - 20), f"{HOTKEY_LABEL} : masquer \u00b7 clique une direction",
            font=font(12), fill=rgba(DIM), anchor="mm")
     return img, spots
 
@@ -213,6 +217,8 @@ class App:
         self.panel = panelx.Panel(self.root, alpha=0.95)
         self.show_picker()
         self.panel.move(x, y)
+        self._hidden = False
+        self._hk = hotkeys.start({HOTKEY: self.toggle}, lambda cb: self.root.after(0, cb))
 
     def show_picker(self):
         self._restore = self.show_picker
@@ -231,7 +237,17 @@ class App:
     def minimize(self):
         self.panel.show(*build_bubble(self._restore))
 
+    def toggle(self):
+        """Global-hotkey hide/show: full hide <-> the last view shown."""
+        if self._hidden:
+            self._restore()
+        else:
+            self.panel.hide()
+        self._hidden = not self._hidden
+
     def quit(self):
+        if getattr(self, "_hk", None):
+            self._hk.stop()
         self.root.destroy()
 
     def run(self):
