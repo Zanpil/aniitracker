@@ -1,0 +1,45 @@
+# Construit un exe Windows autonome du module "Sanctuaire perdu" (aucun Python requis
+# pour le lancer), pour le faire tester. L'exe est publie comme artefact du run, garde
+# 7 jours : telechargez-le depuis l'onglet Actions, puis partagez Sanctum.exe.
+#
+# Se declenche a chaque push sur la branche, ou a la main : Actions > "Sanctum test exe"
+# > Run workflow. Separe du workflow "Version" (qui, lui, signe et publie le tracker).
+name: Sanctum test exe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [sanctum-map-overlay]
+    paths:
+      - "sanctum*.py"
+      - "panelx.py"
+      - "hotkeys.py"
+      - "theme.py"
+      - "requirements.txt"
+      - ".github/workflows/sanctum-test.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Dependances
+        run: pip install -r requirements.txt pyinstaller==6.20.0
+
+      - name: Exe (un seul fichier, console gardee pour voir d'eventuelles erreurs au test)
+        run: pyinstaller --noconfirm --clean --onefile --name Sanctum --icon images/icone.ico sanctum.py
+
+      - name: Artefact telechargeable
+        uses: actions/upload-artifact@v7
+        with:
+          name: Sanctum-windows
+          path: dist/Sanctum.exe
+          retention-days: 7
