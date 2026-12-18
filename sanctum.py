@@ -20,6 +20,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 import hotkeys
 import sanctum_data as data
+import sanctum_detect
 import theme
 
 # --- DA: colours from theme.py, plus the two door colours ---------------------
@@ -34,6 +35,8 @@ W = 360  # panel width
 
 HOTKEY = "<ctrl>+<alt>+h"   # global hide/show; fires while the game is focused
 HOTKEY_LABEL = "Ctrl+Alt+H"
+HOTKEY_DETECT = "<ctrl>+<alt>+d"   # grab the screen and read the doors
+HOTKEY_DETECT_LABEL = "Ctrl+Alt+D"
 
 # octant -> screen-ish unit vector (east, north) for arrows and the schematic ring
 VEC = {"N": (0, 1), "NE": (1, 1), "E": (1, 0), "SE": (1, -1),
@@ -116,8 +119,8 @@ def medallion(d, cx, cy, r, count):
 
 
 # --- views: each returns (image, hotspots) -----------------------------------
-def build_picker(on_dir, on_close=None, on_min=None):
-    h = 404
+def build_picker(on_dir, on_close=None, on_min=None, on_detect=None, status=None):
+    h = 440
     img, d = canvas(h)
     spots = header(d, "Chasse aux oeufs \u00b7 Sanctuaire perdu",
                    "Ou est la porte bleue ?", on_close or (lambda: None), on_min or (lambda: None))
@@ -142,8 +145,14 @@ def build_picker(on_dir, on_close=None, on_min=None):
         d.text((cx, cy + 22), f"{n} plan{'s' if n > 1 else ''}", font=font(13, True),
                fill=rgba(WHITE), anchor="mm")
         spots.append((x0, y0, x0 + cell, y0 + cell, (lambda k=key: on_dir(k))))
-    d.text((W / 2, h - 20), f"{HOTKEY_LABEL} : masquer \u00b7 clique une direction",
-           font=font(12), fill=rgba(DIM), anchor="mm")
+    by0, by1 = h - 56, h - 28
+    d.rounded_rectangle([24, by0, W - 24, by1], radius=10, fill=rgba(CELL), outline=rgba(GREEN))
+    d.text((W / 2, (by0 + by1) / 2), f"\u27f3 D\u00e9tecter les portes  ({HOTKEY_DETECT_LABEL})",
+           font=font(13, True), fill=rgba(GREEN), anchor="mm")
+    if on_detect:
+        spots.append((24, by0, W - 24, by1, on_detect))
+    foot = status or f"{HOTKEY_LABEL} masquer \u00b7 ou clique une direction"
+    d.text((W / 2, h - 15), foot, font=font(11), fill=rgba(PINK if status else DIM), anchor="mm")
     return img, spots
 
 
@@ -220,12 +229,27 @@ class App:
         self.panel.move(x, y)
         self._hidden = False
         self._q = queue.Queue()  # pynput fires on its own thread; hand work to the GUI thread
-        self._hk = hotkeys.start({HOTKEY: self.toggle}, self._q.put)
+        self._hk = hotkeys.start(
+            {HOTKEY: self.toggle, HOTKEY_DETECT: self.detect}, self._q.put)
         self._poll()
 
-    def show_picker(self):
+    def show_picker(self, status=None):
         self._restore = self.show_picker
-        self.panel.show(*build_picker(self.show_candidates, self.quit, self.minimize))
+        self.panel.show(*build_picker(
+            self.show_candidates, self.quit, self.minimize, self.detect, status))
+
+    def detect(self):
+        """Grab the screen, read the doors, jump straight to the candidate plans."""
+        self._hidden = False
+        try:
+            res = sanctum_detect.detect_doors(sanctum_detect.capture())
+        except Exception:
+            self.show_picker("Capture impossible \u2014 autorise l'Enregistrement de l'ecran")
+            return
+        if res:
+            self.show_candidates(res[2])
+        else:
+            self.show_picker("Portes non detectees \u2014 ouvre la map puis reessaie")
 
     def show_candidates(self, octant):
         self._restore = lambda: self.show_candidates(octant)
@@ -272,7 +296,7 @@ if __name__ == "__main__":
         out = sys.argv[sys.argv.index("--render") + 1]
         os.makedirs(out, exist_ok=True)
         noop = lambda *a: None
-        build_picker(noop, noop, noop)[0].save(os.path.join(out, "picker.png"))
+        build_picker(noop, noop, noop, noop)[0].save(os.path.join(out, "picker.png"))
         build_candidates("E", noop, noop, noop, noop)[0].save(os.path.join(out, "candidates_E.png"))
         build_map(32, noop, noop, noop)[0].save(os.path.join(out, "map_32.png"))
         build_bubble(noop)[0].save(os.path.join(out, "bubble.png"))
