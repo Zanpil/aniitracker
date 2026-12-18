@@ -12,9 +12,11 @@ Run:  python sanctum.py            open the overlay
 This tool is independent today but exposes TOOL below so a future unified menu (the
 "addon" shell) can list and launch it. The DA is shared from theme.py (palette + star).
 """
+import io
 import os
 import queue
 import sys
+import urllib.request
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -35,7 +37,10 @@ W = 360  # panel width
 
 # blank plans live in maps/<plan>.png, local only (gitignored): shown in the overlay,
 # never pushed nor bundled in the exe (they are the site author's hand-drawn work).
+# Each client downloads them once from aniimotools on demand (see ensure_map), so
+# nothing is redistributed; they are then cached on disk.
 MAPS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "maps")
+MAP_SRC = "https://aniimotools.dev/assets/lost-sanctum/maps/{}-full.webp"  # id = 20000 + plan
 
 HOTKEY = "<ctrl>+<alt>+h"   # global hide/show; fires while the game is focused
 HOTKEY_LABEL = "Ctrl+Alt+H"
@@ -122,14 +127,32 @@ def medallion(d, cx, cy, r, count):
     d.text((cx + r + 6, cy), f"cle doree x{count}", font=font(12), fill=rgba(DIM), anchor="lm")
 
 
-def map_path(plan):
-    p = os.path.join(MAPS_DIR, f"{plan}.png")
-    return p if os.path.exists(p) else None
+_missing = set()  # plans whose download failed this session; skip to avoid re-stalling
+
+
+def ensure_map(plan):
+    """Local path to the blank plan; download it once from aniimotools if missing, so
+    every client fetches from the source and nothing is redistributed. None on failure."""
+    dest = os.path.join(MAPS_DIR, f"{plan}.png")
+    if os.path.exists(dest):
+        return dest
+    if plan in _missing:
+        return None
+    try:
+        req = urllib.request.Request(MAP_SRC.format(20000 + plan),
+                                     headers={"User-Agent": "Aniitracker-map-overlay"})
+        raw = urllib.request.urlopen(req, timeout=8).read()
+        os.makedirs(MAPS_DIR, exist_ok=True)
+        Image.open(io.BytesIO(raw)).convert("RGBA").save(dest)
+        return dest
+    except Exception:
+        _missing.add(plan)
+        return None
 
 
 def load_map(plan, width):
-    """The blank map image for a plan, scaled to `width`, or None if not stored yet."""
-    p = map_path(plan)
+    """The blank map image for a plan, scaled to `width`, or None if unavailable."""
+    p = ensure_map(plan)
     if not p:
         return None
     im = Image.open(p).convert("RGBA")
@@ -138,7 +161,7 @@ def load_map(plan, width):
 
 def load_thumb(plan, box):
     """A small map preview that fits within `box` (w, h), or None."""
-    p = map_path(plan)
+    p = ensure_map(plan)
     if not p:
         return None
     im = Image.open(p).convert("RGBA")
@@ -249,7 +272,7 @@ def build_map_schematic(plan, octant, sub, on_back, on_close, on_min):
     d.line([ccx, ccy, bxp, byp], fill=rgba(LINE), width=2)
     d.ellipse([bxp - 13, byp - 13, bxp + 13, byp + 13], fill=rgba(BLUE_DOOR))
     d.text((bxp, byp - 22), "bleue", font=font(10, True), fill=rgba(BLUE_DOOR), anchor="mm")
-    d.text((W / 2, h - 24), f"plan vierge absent \u2014 ajoute maps/{plan}.png",
+    d.text((W / 2, h - 24), "carte indisponible \u2014 v\u00e9rifie ta connexion",
            font=font(11), fill=rgba(DIM), anchor="mm")
     return img, spots
 
