@@ -13,6 +13,7 @@ This tool is independent today but exposes TOOL below so a future unified menu (
 "addon" shell) can list and launch it. The DA is shared from theme.py (palette + star).
 """
 import os
+import queue
 import sys
 
 from PIL import Image, ImageDraw, ImageFont
@@ -218,7 +219,9 @@ class App:
         self.show_picker()
         self.panel.move(x, y)
         self._hidden = False
-        self._hk = hotkeys.start({HOTKEY: self.toggle}, lambda cb: self.root.after(0, cb))
+        self._q = queue.Queue()  # pynput fires on its own thread; hand work to the GUI thread
+        self._hk = hotkeys.start({HOTKEY: self.toggle}, self._q.put)
+        self._poll()
 
     def show_picker(self):
         self._restore = self.show_picker
@@ -236,6 +239,16 @@ class App:
 
     def minimize(self):
         self.panel.show(*build_bubble(self._restore))
+
+    def _poll(self):
+        """Run callbacks queued by the hotkey thread on the GUI thread (Tk is not
+        thread-safe, so the pynput thread only ever touches the queue)."""
+        try:
+            while True:
+                self._q.get_nowait()()
+        except queue.Empty:
+            pass
+        self.root.after(60, self._poll)
 
     def toggle(self):
         """Global-hotkey hide/show: full hide <-> the last view shown."""
