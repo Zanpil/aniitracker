@@ -33,6 +33,10 @@ BLUE_DOOR = (74, 150, 255)
 
 W = 360  # panel width
 
+# blank plans live in maps/<plan>.png, local only (gitignored): shown in the overlay,
+# never pushed nor bundled in the exe (they are the site author's hand-drawn work).
+MAPS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "maps")
+
 HOTKEY = "<ctrl>+<alt>+h"   # global hide/show; fires while the game is focused
 HOTKEY_LABEL = "Ctrl+Alt+H"
 HOTKEY_DETECT = "<ctrl>+<alt>+d"   # grab the screen and read the doors
@@ -118,6 +122,30 @@ def medallion(d, cx, cy, r, count):
     d.text((cx + r + 6, cy), f"cle doree x{count}", font=font(12), fill=rgba(DIM), anchor="lm")
 
 
+def map_path(plan):
+    p = os.path.join(MAPS_DIR, f"{plan}.png")
+    return p if os.path.exists(p) else None
+
+
+def load_map(plan, width):
+    """The blank map image for a plan, scaled to `width`, or None if not stored yet."""
+    p = map_path(plan)
+    if not p:
+        return None
+    im = Image.open(p).convert("RGBA")
+    return im.resize((width, max(1, round(im.height * width / im.width))))
+
+
+def load_thumb(plan, box):
+    """A small map preview that fits within `box` (w, h), or None."""
+    p = map_path(plan)
+    if not p:
+        return None
+    im = Image.open(p).convert("RGBA")
+    im.thumbnail(box)
+    return im
+
+
 # --- views: each returns (image, hotspots) -----------------------------------
 def build_picker(on_dir, on_close=None, on_min=None, on_detect=None, status=None):
     h = 440
@@ -171,7 +199,12 @@ def build_candidates(octant, on_plan, on_back, on_close=None, on_min=None):
     for p in plans:
         x0, x1 = 24, W - 24
         d.rounded_rectangle([x0, y, x1, y + 56], radius=12, fill=rgba(CELL), outline=rgba(LINE))
-        d.text((x0 + 18, y + 28), f"Plan {p}", font=font(18, True), fill=rgba(WHITE), anchor="lm")
+        thumb = load_thumb(p, (56, 44))
+        tx = x0 + 18
+        if thumb:
+            img.alpha_composite(thumb, (x0 + 10, y + (56 - thumb.height) // 2))
+            tx = x0 + 78
+        d.text((tx, y + 28), f"Plan {p}", font=font(18, True), fill=rgba(WHITE), anchor="lm")
         medallion(d, x1 - 86, y + 28, 14, data.KEY_ROOMS.get(p, "?"))
         spots.append((x0, y, x1, y + 56, (lambda pp=p: on_plan(pp))))
         y += 64
@@ -181,15 +214,29 @@ def build_candidates(octant, on_plan, on_back, on_close=None, on_min=None):
 def build_map(plan, on_back, on_close=None, on_min=None):
     octant = data.direction_of(plan)
     keys = data.KEY_ROOMS.get(plan, "?")
+    sub = (f"porte bleue au {data.DIRECTION_FR[octant]} \u00b7 {keys} salles \u00e0 cl\u00e9 dor\u00e9e"
+           .replace("au est", "\u00e0 l'est").replace("au ouest", "\u00e0 l'ouest"))
+    mimg = load_map(plan, W - 32)
+    if mimg is None:  # no blank plan stored yet -> our own schematic
+        return build_map_schematic(plan, octant, sub, on_back, on_close, on_min)
+    top = 92
+    h = top + mimg.height + 30
+    img, d = canvas(h)
+    spots = [*header(d, "Sanctuaire perdu", f"Plan {plan}", on_close or (lambda: None),
+                     on_min or (lambda: None)), back_spot(d, on_back)]
+    d.text((W / 2, 74), sub, font=font(12), fill=rgba(DIM), anchor="mm")
+    img.alpha_composite(mimg, (16, top))
+    return img, spots
+
+
+def build_map_schematic(plan, octant, sub, on_back, on_close, on_min):
     h = 320
     img, d = canvas(h)
     spots = [*header(d, "Sanctuaire perdu", f"Plan {plan}", on_close or (lambda: None),
                      on_min or (lambda: None)),
              back_spot(d, on_back)]
-    d.text((W / 2, 74), f"porte bleue au {data.DIRECTION_FR[octant]} \u00b7 {keys} salles \u00e0 cl\u00e9 dor\u00e9e"
-           .replace("au est", "\u00e0 l'est").replace("au ouest", "\u00e0 l'ouest"),
-           font=font(12), fill=rgba(DIM), anchor="mm")
-    # placeholder schematic: factual door positions, our own drawing (no site artwork)
+    d.text((W / 2, 74), sub, font=font(12), fill=rgba(DIM), anchor="mm")
+    # fallback: factual door positions, our own drawing (no site artwork)
     bx = [24, 96, W - 24, h - 40]
     d.rounded_rectangle(bx, radius=14, fill=rgba(CELL), outline=rgba(LINE))
     ccx, ccy = (bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2
@@ -202,7 +249,7 @@ def build_map(plan, on_back, on_close=None, on_min=None):
     d.line([ccx, ccy, bxp, byp], fill=rgba(LINE), width=2)
     d.ellipse([bxp - 13, byp - 13, bxp + 13, byp + 13], fill=rgba(BLUE_DOOR))
     d.text((bxp, byp - 22), "bleue", font=font(10, True), fill=rgba(BLUE_DOOR), anchor="mm")
-    d.text((W / 2, h - 24), "sch\u00e9ma indicatif \u2014 plan dessin\u00e9 \u00e0 int\u00e9grer",
+    d.text((W / 2, h - 24), f"plan vierge absent \u2014 ajoute maps/{plan}.png",
            font=font(11), fill=rgba(DIM), anchor="mm")
     return img, spots
 
@@ -235,6 +282,7 @@ class App:
 
     def show_picker(self, status=None):
         self._restore = self.show_picker
+        self.panel.set_alpha(0.95)
         self.panel.show(*build_picker(
             self.show_candidates, self.quit, self.minimize, self.detect, status))
 
@@ -253,11 +301,13 @@ class App:
 
     def show_candidates(self, octant):
         self._restore = lambda: self.show_candidates(octant)
+        self.panel.set_alpha(0.95)
         self.panel.show(*build_candidates(
             octant, self.show_map, self.show_picker, self.quit, self.minimize))
 
     def show_map(self, plan):
         self._restore = lambda: self.show_map(plan)
+        self.panel.set_alpha(0.8)  # more see-through: read the map over the game
         self.panel.show(*build_map(
             plan, lambda: self.show_candidates(data.direction_of(plan)), self.quit, self.minimize))
 

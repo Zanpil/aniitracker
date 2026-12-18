@@ -8,6 +8,8 @@ NOTES-perso.md
 # (only their fingerprints, sons/empreintes.npz, are published)
 sons/*.wav
 sons/candidats/
+# plans vierges (dessins tiers d'aniimotools) : locaux, jamais publies ni dans l'exe
+maps/
 # Wwise audio decoder, downloaded separately (see README)
 tools/vgmstream/
 # builds: the exe goes to the GitHub releases

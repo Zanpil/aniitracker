@@ -51,6 +51,10 @@ class Panel:
         self._hotspots = list(hotspots)
         self.top.geometry(f"{image.width}x{image.height}")
         self.top.deiconify()
+        if self._topmost:  # re-assert each show; old macOS Tk drops it otherwise
+            self.top.attributes("-topmost", True)
+        self.top.lift()
+        self.top.update_idletasks()  # force the borderless window to actually render
 
     def move(self, x, y):
         self.top.geometry(f"+{int(x)}+{int(y)}")
