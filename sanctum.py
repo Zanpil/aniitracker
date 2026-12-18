@@ -1,0 +1,228 @@
+"""Sanctum map overlay — a cross-platform (macOS + Windows) Aniitracker tool for the
+Lost Sanctum egg hunt (Chaos / Nightmare).
+
+Flow: pick where the blue door is vs the orange door (spawn) -> the overlay narrows to
+the 2-4 candidate plans -> pick the plan -> it stays on top, semi-transparent, over the
+game. Door colours can later be read from the screen to pre-select the direction
+(sanctum_detect), so one-screen players never alt-tab to read the map.
+
+Run:  python sanctum.py            open the overlay
+      python sanctum.py --render DIR   save the views as PNGs (no window)
+
+This tool is independent today but exposes TOOL below so a future unified menu (the
+"addon" shell) can list and launch it. The DA is shared from theme.py (palette + star).
+"""
+import os
+import sys
+
+from PIL import Image, ImageDraw, ImageFont
+
+import sanctum_data as data
+import theme
+
+# --- DA: colours from theme.py, plus the two door colours ---------------------
+NIGHT, LINE, GOLD, CYAN, PINK, WHITE, DIM, VIOLET, GREEN = (
+    theme.NIGHT, theme.LINE, theme.GOLD, theme.CYAN, theme.PINK,
+    theme.WHITE, theme.DIM, theme.VIOLET, theme.GREEN)
+CELL = (24, 32, 54)
+ORANGE_DOOR = (255, 143, 48)
+BLUE_DOOR = (74, 150, 255)
+
+W = 360  # panel width
+
+# octant -> screen-ish unit vector (east, north) for arrows and the schematic ring
+VEC = {"N": (0, 1), "NE": (1, 1), "E": (1, 0), "SE": (1, -1),
+       "S": (0, -1), "SO": (-1, -1), "O": (-1, 0), "NO": (-1, 1)}
+GRID = {"NO": (0, 0), "N": (1, 0), "NE": (2, 0),
+        "O": (0, 1), "C": (1, 1), "E": (2, 1),
+        "SO": (0, 2), "S": (1, 2), "SE": (2, 2)}
+
+
+def font(size, bold=False):
+    for path in (os.path.join(theme.FONTS, "segoeuib.ttf" if bold else "segoeui.ttf"),
+                 "/System/Library/Fonts/SFNS.ttf",
+                 "/System/Library/Fonts/Helvetica.ttc",
+                 "/System/Library/Fonts/Supplemental/Arial.ttf"):
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size)
+
+
+def rgba(c, a=255):
+    return c if len(c) == 4 else c + (a,)
+
+
+def canvas(h):
+    img = Image.new("RGBA", (W, h), rgba(NIGHT))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([1, 1, W - 2, h - 2], radius=18, outline=rgba(LINE), width=1)
+    return img, d
+
+
+def header(d, title, sub, close):
+    d.text((W / 2, 20), title.upper(), font=font(11, True), fill=rgba(GOLD), anchor="mm")
+    d.text((W / 2, 46), sub, font=font(19, True), fill=rgba(WHITE), anchor="mm")
+    # close box (top-right)
+    bx = [W - 32, 10, W - 12, 30]
+    d.rounded_rectangle(bx, radius=6, fill=rgba(CELL))
+    d.text(((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2), "\u2715", font=font(13, True),
+           fill=rgba(DIM), anchor="mm")
+    return (bx[0], bx[1], bx[2], bx[3], close)
+
+
+def back_spot(d, cb):
+    d.text((20, 20), "\u2039", font=font(24, True), fill=rgba(CYAN), anchor="mm")
+    d.text((34, 20), "retour", font=font(12), fill=rgba(DIM), anchor="lm")
+    return (8, 8, 92, 32, cb)
+
+
+def arrow(d, cx, cy, octant, length, fill):
+    ex, ny = VEC[octant]
+    dx, dy = ex, -ny
+    n = (dx * dx + dy * dy) ** 0.5
+    dx, dy = dx / n, dy / n
+    tip = (cx + dx * length, cy + dy * length)
+    bx, by = cx - dx * length * 0.35, cy - dy * length * 0.35
+    px, py = -dy, dx
+    w = length * 0.52
+    d.polygon([tip, (bx + px * w, by + py * w), (bx - px * w, by - py * w)], fill=fill)
+
+
+def medallion(d, cx, cy, r, count):
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=rgba(CELL), outline=rgba(LINE))
+    d.polygon(theme.star(cx, cy, r * 0.62), fill=rgba(GOLD))
+    d.text((cx + r + 6, cy), f"cle doree x{count}", font=font(12), fill=rgba(DIM), anchor="lm")
+
+
+# --- views: each returns (image, hotspots) -----------------------------------
+def build_picker(on_dir, on_close=None):
+    h = 404
+    img, d = canvas(h)
+    spots = [header(d, "Chasse aux oeufs \u00b7 Sanctuaire perdu",
+                    "Ou est la porte bleue ?", on_close or (lambda: None))]
+    d.text((W / 2, 74), "par rapport \u00e0 la porte orange (apparition)",
+           font=font(12), fill=rgba(DIM), anchor="mm")
+    cell, gap = 86, 8
+    gx = (W - (3 * cell + 2 * gap)) // 2
+    gy = 96
+    for key, (col, row) in GRID.items():
+        x0 = gx + col * (cell + gap)
+        y0 = gy + row * (cell + gap)
+        cx, cy = x0 + cell / 2, y0 + cell / 2
+        d.rounded_rectangle([x0, y0, x0 + cell, y0 + cell], radius=12,
+                            fill=rgba(CELL), outline=rgba(LINE))
+        if key == "C":
+            d.ellipse([cx - 16, cy - 20, cx + 16, cy + 12], outline=rgba(ORANGE_DOOR), width=3)
+            d.text((cx, cy + 26), "porte orange", font=font(11, True),
+                   fill=rgba(ORANGE_DOOR), anchor="mm")
+            continue
+        n = len(data.candidates(key))
+        arrow(d, cx, cy - 10, key, 20, rgba(CYAN))
+        d.text((cx, cy + 22), f"{n} plan{'s' if n > 1 else ''}", font=font(13, True),
+               fill=rgba(WHITE), anchor="mm")
+        spots.append((x0, y0, x0 + cell, y0 + cell, (lambda k=key: on_dir(k))))
+    d.text((W / 2, h - 20), "Clique la direction (d\u00e9tection auto \u00e0 venir).",
+           font=font(12), fill=rgba(DIM), anchor="mm")
+    return img, spots
+
+
+def build_candidates(octant, on_plan, on_back, on_close=None):
+    plans = data.candidates(octant)
+    h = 92 + len(plans) * 64 + 16
+    img, d = canvas(h)
+    spots = [header(d, "Sanctuaire perdu",
+                    f"Porte bleue au {data.DIRECTION_FR[octant]}".replace("au est", "\u00e0 l'est")
+                    .replace("au ouest", "\u00e0 l'ouest"),
+                    on_close or (lambda: None)),
+             back_spot(d, on_back)]
+    d.text((W / 2, 74), f"{len(plans)} plan{'s' if len(plans) > 1 else ''} possible"
+           f"{'s' if len(plans) > 1 else ''}", font=font(12), fill=rgba(DIM), anchor="mm")
+    y = 92
+    for p in plans:
+        x0, x1 = 24, W - 24
+        d.rounded_rectangle([x0, y, x1, y + 56], radius=12, fill=rgba(CELL), outline=rgba(LINE))
+        d.text((x0 + 18, y + 28), f"Plan {p}", font=font(18, True), fill=rgba(WHITE), anchor="lm")
+        medallion(d, x1 - 86, y + 28, 14, data.KEY_ROOMS.get(p, "?"))
+        spots.append((x0, y, x1, y + 56, (lambda pp=p: on_plan(pp))))
+        y += 64
+    return img, spots
+
+
+def build_map(plan, on_back, on_close=None):
+    octant = data.direction_of(plan)
+    keys = data.KEY_ROOMS.get(plan, "?")
+    h = 320
+    img, d = canvas(h)
+    spots = [header(d, "Sanctuaire perdu", f"Plan {plan}", on_close or (lambda: None)),
+             back_spot(d, on_back)]
+    d.text((W / 2, 74), f"porte bleue au {data.DIRECTION_FR[octant]} \u00b7 {keys} salles \u00e0 cl\u00e9 dor\u00e9e"
+           .replace("au est", "\u00e0 l'est").replace("au ouest", "\u00e0 l'ouest"),
+           font=font(12), fill=rgba(DIM), anchor="mm")
+    # placeholder schematic: factual door positions, our own drawing (no site artwork)
+    bx = [24, 96, W - 24, h - 40]
+    d.rounded_rectangle(bx, radius=14, fill=rgba(CELL), outline=rgba(LINE))
+    ccx, ccy = (bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2
+    ex, ny = VEC[octant]
+    n = (ex * ex + ny * ny) ** 0.5
+    rad = 78
+    bxp, byp = ccx + ex / n * rad, ccy - ny / n * rad
+    d.ellipse([ccx - 13, ccy - 13, ccx + 13, ccy + 13], fill=rgba(ORANGE_DOOR))
+    d.text((ccx, ccy + 26), "orange", font=font(10, True), fill=rgba(ORANGE_DOOR), anchor="mm")
+    d.line([ccx, ccy, bxp, byp], fill=rgba(LINE), width=2)
+    d.ellipse([bxp - 13, byp - 13, bxp + 13, byp + 13], fill=rgba(BLUE_DOOR))
+    d.text((bxp, byp - 22), "bleue", font=font(10, True), fill=rgba(BLUE_DOOR), anchor="mm")
+    d.text((W / 2, h - 24), "sch\u00e9ma indicatif \u2014 plan dessin\u00e9 \u00e0 int\u00e9grer",
+           font=font(11), fill=rgba(DIM), anchor="mm")
+    return img, spots
+
+
+# --- the addon hook for a future unified menu --------------------------------
+TOOL = {
+    "id": "sanctum",
+    "name": "Sanctuaire perdu",
+    "platforms": ("darwin", "win32"),
+    "launch": lambda: App().run(),
+}
+
+
+class App:
+    def __init__(self, x=80, y=80):
+        import tkinter as tk
+        import panelx
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.root.bind("<Escape>", lambda e: self.root.destroy())
+        self.panel = panelx.Panel(self.root, alpha=0.95)
+        self.show_picker()
+        self.panel.move(x, y)
+
+    def show_picker(self):
+        self.panel.show(*build_picker(self.show_candidates, self.quit))
+
+    def show_candidates(self, octant):
+        self.panel.show(*build_candidates(octant, self.show_map, self.show_picker, self.quit))
+
+    def show_map(self, plan):
+        self.panel.show(*build_map(
+            plan, lambda: self.show_candidates(data.direction_of(plan)), self.quit))
+
+    def quit(self):
+        self.root.destroy()
+
+    def run(self):
+        self.root.mainloop()
+
+
+if __name__ == "__main__":
+    if "--render" in sys.argv:
+        out = sys.argv[sys.argv.index("--render") + 1]
+        os.makedirs(out, exist_ok=True)
+        noop = lambda *a: None
+        build_picker(noop, noop)[0].save(os.path.join(out, "picker.png"))
+        build_candidates("E", noop, noop, noop)[0].save(os.path.join(out, "candidates_E.png"))
+        build_map(32, noop, noop)[0].save(os.path.join(out, "map_32.png"))
+        print("rendered to", out)
+    else:
+        App().run()
