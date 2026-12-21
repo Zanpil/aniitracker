@@ -10,6 +10,10 @@ shortcut: no click-through yet (stdlib Tk has none on either OS); the panel is
 semi-transparent and dragged out of the way. Upgrade per-OS when overlay.py is ported
 (Windows WS_EX_TRANSPARENT, macOS NSWindow.ignoresMouseEvents).
 """
+import os
+import sys
+
+os.environ.setdefault("TK_SILENCE_DEPRECATION", "1")
 import tkinter as tk
 
 from PIL import ImageTk
@@ -18,11 +22,30 @@ NIGHT_HEX = "#0b1020"  # must match theme.NIGHT; shows behind the image's own co
 CLICK_SLOP = 4  # px of movement under which a press counts as a click, not a drag
 
 
+def _activate_app():
+    """macOS: a python launched from the terminal is not a foreground app, so a
+    borderless window never comes to front. Make it a regular app and raise it.
+    pyobjc ships with pynput; best-effort, no-op elsewhere or if unavailable."""
+    if sys.platform != "darwin":
+        return
+    try:
+        from AppKit import NSApplication, NSApplicationActivationPolicyRegular
+        app = NSApplication.sharedApplication()
+        app.setActivationPolicy_(NSApplicationActivationPolicyRegular)
+        app.activateIgnoringOtherApps_(True)
+    except Exception:
+        pass
+
+# macOS note: a separate process cannot reliably draw over another app's *native*
+# fullscreen (its own Space) — tried screen-saver level + canJoinAllSpaces, no effect.
+# So the overlay only covers the game in windowed mode; -topmost (below) is enough there.
+
+
 class Panel:
     def __init__(self, root, *, alpha=0.95, topmost=True, bg=NIGHT_HEX):
         self.top = tk.Toplevel(root)
         self._topmost = topmost
-        self.top.overrideredirect(True)
+        self._realized = False  # overrideredirect is applied on first show (macOS needs it post-map)
         self.top.attributes("-topmost", topmost)
         self.top.attributes("-alpha", alpha)
         self.top.configure(bg=bg)
@@ -51,9 +74,14 @@ class Panel:
         self._hotspots = list(hotspots)
         self.top.geometry(f"{image.width}x{image.height}")
         self.top.deiconify()
+        self.top.update_idletasks()
+        if not self._realized:  # apply once realized: macOS Aqua ignores overrideredirect pre-map
+            self.top.overrideredirect(True)
+            self._realized = True
         if self._topmost:  # re-assert each show; old macOS Tk drops it otherwise
             self.top.attributes("-topmost", True)
         self.top.lift()
+        _activate_app()
         self.top.update_idletasks()  # force the borderless window to actually render
 
     def move(self, x, y):
